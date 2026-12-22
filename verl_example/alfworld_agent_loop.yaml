@@ -1,0 +1,8 @@
+- name: alfworld_agent
+  _target_: verl.experimental.agent_loop.alfworld_agent_loop.AlfWorldAgentLoop
+  alfworld_config_path: ${oc.env:ALFWORLD_CONFIG}
+  split: ${oc.env:ALFWORLD_ROLLOUT_SPLIT,train}
+  max_steps: ${oc.env:ALFWORLD_MAX_STEPS,30}
+  action_max_tokens: ${oc.env:ALFWORLD_ACTION_MAX_TOKENS,32}
+  include_admissible_commands: true
+  default_action: look
