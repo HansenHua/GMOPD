@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "multi-opd"
+version = "0.2.0"
+description = "Gated Meta Multi-Teacher On-Policy Distillation"
+requires-python = ">=3.9"
+dependencies = ["torch>=2.1"]
+
+[project.optional-dependencies]
+huggingface = ["safetensors>=0.4", "transformers>=4.51,<5", "pyarrow>=14"]
+plot = ["matplotlib>=3.5"]
+
+[project.scripts]
+multi-opd = "multi_opd.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["multi_opd*"]
+

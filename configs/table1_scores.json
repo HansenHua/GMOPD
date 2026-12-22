@@ -1,0 +1,6 @@
+{
+  "initial":   {"math": 36.6, "code": 39.0, "science": 64.8, "if": 49.9, "tool": 56.4, "general": 79.1},
+  "teacher":   {"math": 69.0, "code": 49.0, "science": 72.5, "if": 60.0, "tool": 63.5, "general": 83.0},
+  "route_opd": {"math": 69.2, "code": 49.2, "science": 72.2, "if": 59.7, "tool": 63.2, "general": 82.8},
+  "student":   {"math": 72.0, "code": 52.5, "science": 74.5, "if": 62.5, "tool": 65.5, "general": 84.5}
+}

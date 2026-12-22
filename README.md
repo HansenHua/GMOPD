@@ -1,261 +1,73 @@
-﻿<div align="center">
+# GMOPD
 
-# Rethinking On-Policy Distillation of Large Language Models:<br>Phenomenology, Mechanism, and Recipe
+**Multi-Teacher On-Policy Distillation via Gated Meta-Learning**
 
-[![Paper](https://img.shields.io/badge/paper-A42C25?style=for-the-badge&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.13016)  [![Github](https://img.shields.io/badge/OPD-000000?style=for-the-badge&logo=github&logoColor=white)](https://github.com/thunlp/OPD)  [![Rethinking OPD](https://img.shields.io/badge/Rethinking--OPD-fcd022?style=for-the-badge&logo=huggingface&logoColor=000&labelColor)](https://huggingface.co/collections/lllyx/rethinking-opd)  [![Twitter](https://img.shields.io/badge/Twitter-%23000000.svg?style=for-the-badge&logo=x&logoColor=white)](https://x.com/HBX_hbx/status/2044464414829777354)
+Xingyuan Hua, Sheng Yue, and Ju Ren
 
-</div>
+[项目主页](https://hansenhua.github.io/gmopd-website/) · [论文 PDF](https://hansenhua.github.io/gmopd-website/gmopd.pdf) · [verl 接入说明](verl_patch/INTEGRATION.md)
 
-<div align="center" style="font-family: Arial, sans-serif;">
-  <p>
-    <a href="#news" style="text-decoration: none; font-weight: bold;">🎉 News</a> •
-    <a href="#overview" style="text-decoration: none; font-weight: bold;">📖 Overview</a> •
-    <a href="#getting-started" style="text-decoration: none; font-weight: bold;">✨ Getting Started</a>
-  </p>
-  <p>
-    <a href="#contact" style="text-decoration: none; font-weight: bold;">📨 Contact</a> •
-    <a href="#citation" style="text-decoration: none; font-weight: bold;">🎈 Citation</a> •
-    <a href="#star-history" style="text-decoration: none; font-weight: bold;">⭐ Star History</a>
-  </p>
-</div>
+本仓库提供 GMOPD 的 PyTorch 实现，包含多教师在线策略蒸馏、秩门控元学习、模型导出和评估指标计算。
 
----
+**仓库已包含 [verl 源码](verl/)**，直接克隆即可获取。默认使用 Hugging Face 后端。使用 GRPO 训练教师或用 verl 计算教师对数概率时，请按 [verl 环境说明](verl_patch/INTEGRATION.md) 安装随仓库提供的版本。学生采样使用 Transformers，元梯度和外层更新由 [GMOPD 训练器](multi_opd/trainer.py) 完成。
 
-## 🎉News
+## 源码来源
 
-- **[2026-05-27]** Our [paper](https://arxiv.org/pdf/2604.13016) has been accepted to ICML 2026 FoGen Workshop, see you in Seoul!
-- **[2026-05-26]** Our top-k OPD overlap diagnostics have been merged into [verl](https://github.com/verl-project/verl/pull/6469), adding `distillation/overlap_ratio` and `distillation/overlap_token_advantage` metrics following our token-level analysis.
-- **[2026-04-15]** We investigate the dynamics and mechanisms of on-policy distillation (OPD) of LLMs, and propose practical strategies to recover failing OPD. Check it out: [Paper](https://arxiv.org/pdf/2604.13016).
+`verl/` 完整保留了 [THUNLP 的 Rethinking OPD 项目中使用的 verl 版本](https://github.com/thunlp/OPD/tree/4532fd35ccfdde82adc918b265e4c964534e83d1/verl)，版本文件标记为 `0.7.0.dev`。该目录附有 [Apache 2.0 许可证](verl/LICENSE) 和 [版权声明](verl/Notice.txt)。GMOPD 的对接代码位于 [verl_adapter.py](multi_opd/verl_adapter.py) 和 [verl_patch/](verl_patch/)。
 
-## 📖Overview
+训练 GMOPD 请使用下方的 `multi_opd.cli` 或 [verl_patch/](verl_patch/) 脚本。原仓库的 [OPD 和 SCALE 说明](README-OPD.md)、`grpo.sh`、`on_policy_distillation.sh` 和 `verl_example/` 保留供参考。SCALE 示例依赖其专用扩展，本仓库内置的 verl 版本未包含这些扩展。
 
-![1776212644959](figs/opd_teaser.png)
+## 方法与实现
 
-On-policy distillation (OPD) has become a core technique in the post-training of large language models, yet its training dynamics remain poorly understood.
-This paper provides a systematic investigation of OPD dynamics and mechanisms.
-We first identify that two conditions govern whether OPD succeeds or fails: (i) the student and teacher should share compatible thinking patterns; and (ii) even with consistent thinking patterns and higher scores, the teacher must offer genuinely new capabilities beyond what the student has seen during training.
-We validate these findings through weak-to-strong reverse distillation, showing that same-family 1.5B and 7B teachers are distributionally indistinguishable from the student’s perspective.
-Probing into the token-level mechanism, we show that successful OPD is characterized by progressive alignment on high-probability tokens at student-visited states, a small shared token set that concentrates most of the probability mass (97\%--99\%).
-We further propose two practical strategies to recover failing OPD: off-policy cold start and teacher-aligned prompt selection.
-Finally, we show that OPD's apparent free lunch of dense token-level reward comes at a cost, raising the question of whether OPD can scale to long-horizon distillation.
+| 论文 | 实现 | 关键约束 |
+| --- | --- | --- |
+| 式 (3)–(6)、附录 A | `multi_opd/rollout.py`、`objective.py` | 学生自己采样，只用所在域的冻结教师打分。对回复 token 求和，对 prompt 求均值。 |
+| 式 (7)–(8) | `multi_opd/trainer.py` | 每个域从同一初始化出发。适配后重新采样，重放原内层样本计算 Hessian 与向量的乘积。按 ρ 加权后只做一次外层更新。 |
+| 式 (9)–(10) | `multi_opd/lora.py`、`trainer.py` | 冻结 W₀。每个目标层有共享 A、B 和秩门 ω。内层只更新 ω，A、B 只收到零步损失的梯度。 |
+| 式 (11)–(17) | `trainer.py`、`objective.py` | 按完整轨迹估计重叠率。提供已知平滑常数时的步长上限和真实 KL 对应的理论下界。 |
+| 式 (36)–(38) | `multi_opd/metrics.py` | 教师恢复率、独立 OPD 恢复率和跨域干扰。 |
 
-## ✨Getting Started
+式 (5) 中的参考项相消，代码直接计算 `log π_student − log π_teacher`，等价于减去教师相对基座的奖励，再加学生相对基座的 KL。求导时对截至当前 token 的前缀概率比求导，减去条件均值为零的基线，保留未来回报和二阶项。测试用可枚举的变长策略直接核对精确梯度与 Hessian。
 
-### Environment Setup
+## 运行
 
-Our code is mainly based on [verl](https://github.com/verl-project/verl) (v0.7.0). To prepare the environment used for OPD and RL:
+建议 Python 3.10–3.12。训练需要 HF 格式的共同基座、同词表且从该基座独立训练的教师，以及各自的训练 prompt。模型需要支持聊天模板和七类独立线性投影。用小型 Qwen3 验证时使用了 PyTorch 2.6 和 Transformers 4.53.2。
 
 ```bash
-conda create -n verl python==3.12
-conda activate verl
-cd verl/
-USE_MEGATRON=0 bash scripts/install_vllm_sglang_mcore.sh
-pip install math-verify
+python -m pip install -e ".[huggingface]"
+python -m unittest discover -s tests -v
+python -m multi_opd.cli metrics configs/table1_scores.json
 ```
 
-And we use [LlamaFactory](https://github.com/hiyouga/LLaMA-Factory) (v0.9.5) for SFT training. To prepare the environment for SFT:
+复制或编辑 `configs/six_domains.json`。路径相对于运行命令的目录，每项包含唯一的 `name`、教师路径 `teacher`、训练文件 `data` 和可选正权重 `weight`。每个域独立归一化前的默认权重为 1，所有权重归一化后求和为 1。可以为每位细分教师列一项。数据支持含 `prompt` 列的 Parquet，或每行一个对象的 JSONL，例如
+
+```json
+{"prompt":[{"role":"user","content":"计算 19 × 23。"}]}
+```
+
+也接受字符串 prompt。每个域每步从去重池中无放回抽取 256 条内层、128 条元批次 prompt，两个集合不重合。默认每个域至少需要 384 条不同的 prompt。多进程下两个全局批量均须能被进程数整除。
 
 ```bash
-conda create -n sft python==3.11
-cd LlamaFactory/
-pip install -e .
-pip install -r requirements/metrics.txt
+python -m multi_opd.cli train --student models/Qwen3-4B \
+  --domains configs/six_domains.json --output output/run-01 --steps 100
 ```
 
-### Training
+`--steps 100` 仅为示例。教师 GRPO、使用 Rethinking OPD 的 verl 打分和多卡运行见 [接入说明](verl_patch/INTEGRATION.md)。HF 路径可用 `--teacher-device cuda:1` 单独放置教师。每次只载入当前域教师，减小常驻显存，代价是重复加载。二阶导数使用 eager attention，长序列开销大，可用 `--offload-activations` 将保存的张量转移到 CPU。数据并行的每个进程保留一份完整学生模型。
 
-#### OPD
+每次训练使用新的输出目录。生成 `run.json`、`metrics.jsonl`、`adapter.safetensors` 和可独立部署的 `student/`。导出时只合并共享的 `B diag(ω) A`，不保留单域临时门或教师。
 
-Use the following command to start on-policy distillation:
+## 设置与消融
 
-```bash
-bash on_policy_distillation.sh
-```
+- 附录 C.4 规定 rank 64，目标为 q/k/v/o/gate/up/down 投影，LoRA 学习率 5e-6，门控外层学习率 1e-3。使用 AdamW、β=(0.9, 0.95)、衰减 0.1、全局梯度裁剪 1.0 和余弦调度。CUDA 基座用 BF16，适配器主参数用 FP32，CPU 测试用 FP32。
+- 关闭 thinking，温度 1，不做 top-k/top-p 截断，最多生成 16,384 个 token。用 `--max-new-tokens`、`--micro-batch`、`--inner-prompts`、`--meta-prompts` 调整规模。
+- 论文未指定内层 η、门初始化和下尾比例。代码取 `--eta 0.001`、ω=0.5、B=0、`--tail 0.25`。门越界时投影到 [0,1]，反传包含投影的导数。式 (14) 的常数并未给出，训练不会声称满足指定的 KL 半径。
+- 表 2 对应 `--mode gmopd`、`--mode no-meta`（即时损失同时训练门和 A/B）、`--mode no-gate`（固定全开，内层适配完整 A/B）。`--mode mopd` 使用普通 LoRA 即时反向 KL。即时方法合并两批 prompt 以保持样本数量。表 3 可设 `--rank` 为 8、16、32、64 或 128。
 
-<details>
-<summary><b>Key Parameters</b></summary>
+## 评估与结果边界
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| **Distillation Method** |||
-| `ADV_ESTIMATOR` | `token_reward_direct` | It can't be modified if you use OPD |
-| `ACTOR_MODEL_PATH` | — | Path to the student (policy) model to be trained |
-| `REWARD_MODEL_PATH` | — | Path to the teacher model that provides token-level reward signals |
-| **Generation Control** |||
-| `N_RESPONSES` | `4` | Number of rollout responses generated per prompt |
-| `MAX_PROMPT_LENGTH` | `1024` | Maximum token length for prompts |
-| `MAX_RESP_LENGTH` | `7168` | Maximum token length for responses during training |
-| `MAX_VAL_RESP_LENGTH` | `7168` | Maximum token length for responses during verl-side validation; we recommend setting it equal to `MAX_RESP_LENGTH` |
-| `trainer.test_freq` | `-1` | Disable in-training validation in verl v0.7.0 and evaluate checkpoints separately with `scripts/val/` |
-| **Top-K & Weighting Strategy** |||
-| `LOG_PROB_TOP_K` | `16` | Number of Top-K tokens retained when computing token-level rewards; setting to `0` falls back to sampled-token OPD |
-| `TOP_K_STRATEGY` | `only_stu` | Strategy for selecting the Top-K token set. Options: `only_stu` (select Top-K from the student, then query the teacher for corresponding log-probs), `only_tch` (select Top-K from the teacher), `intersection` (keep tokens appearing in both student and teacher Top-K), `union` (merge student and teacher Top-K), `union-intersection` (tokens in either Top-K but not both, i.e. symmetric difference) |
-| `REWARD_WEIGHT_MODE` | `student_p` | Weighting scheme for token rewards. `student_p`: weighted by student probability; `teacher_p`: weighted by teacher probability; `none`: no weighting |
+日志记录分域共享和适配后的轨迹 KL 样本均值、重叠率、每 token 的教师对数似然与学生采样熵、截断率、长度、门均值、内层参数量、耗时和显存。轨迹重叠率用 `mean(min(1, exp(log P_teacher − log P_student)))`。有限样本 KL 可能为负，不能把它当成严格证书。
 
-</details>
+六域依次使用 AIME25、LiveCodeBench v6、GPQA-Diamond、IFBench、BFCL-v4 和 MMLU-Pro 的官方评分。将同一批评测下的分数按 `configs/table1_scores.json` 的格式传入 `metrics`。该文件摘自论文表 1，仅用于核算指标。恢复率可以超过 1，分母为 0 时会报错。下尾取最低的 ceil(域数 × tail) 个域的均值。可附加 `after` 字段，按更新域、评估域提供更新后成绩，计算与 `student` 的差值。
 
-#### SCALE: skill-policy co-evolution
+用 `python -m pip install -e ".[plot]"` 安装绘图依赖。运行 `python plot/plot_curve.py scores.csv --output curves.pdf`，输入 CSV 的列为 `model,domain,method,step,seed,score`。各点按种子取均值，至少两个种子才绘制样本标准差。
 
-Use the vendored verl checkout with FSDP/FSDP2 and vLLM. Install it in the training environment
-(`pip install -e ./verl`), together with the matching CUDA/vLLM dependencies, ALFWorld, its
-TextWorld game assets and T5 tokenizer dependencies. Run from the repository root on Linux.
-ALFWorld requests are generated online. No train/test parquet files are needed.
-
-```bash
-export ALFWORLD_CONFIG=/path/to/alfworld/config.yaml
-export STUDENT_MODEL=/path/to/chat-model
-export ENCODER_PATH=/path/to/t5-large
-
-# Smoke test: one FM, one skill GRPO and one OPD update, with a small velocity field.
-VELOCITY_BACKBONE=mlp EVOLUTION_ITERATIONS=1 PHASE_STEPS=1 SAVE_FREQ=-1 \
-  bash verl_example/opd_alfworld.sh
-
-# Default training: 150 cycles, 50 steps per phase, G=16, M=8, 8 GPUs.
-bash verl_example/opd_alfworld.sh
-```
-
-For a smaller job set `NGPUS_PER_NODE=1 AGENT_WORKERS=1 N_RESPONSES=2 SKILL_CANDIDATES=2`.
-Both task batch size times G and task batch size times M must divide evenly across actor DP ranks.
-The ALFWorld script uses an 8192-token prompt and 4096-token response budget; adjust
-`MAX_PROMPT_LENGTH` and `MAX_RESP_LENGTH` for the model context and available memory.
-The paper's maximum generation length (81920) requires a compatible long-context model.
-For text tasks use `SKILL_FLOW_ENABLED=True bash verl_example/opd.sh` with the math paths configured.
-The original OPD trainer remains available with SCALE disabled.
-
-[ScaleTrainer](verl/verl/trainer/ppo/scale_trainer.py) consumes fresh samples each step.
-The phase is recovered from the saved global step. Keep the schedule, model and encoder unchanged
-on resume and set `CKPT_PATH` to the same shared run directory. `trainer.total_training_steps`
-can cap a run. The actor checkpoint includes one synchronized velocity field and AdamW state.
-Legacy Actor-embedding/MLP velocity checkpoints are incompatible.
-
-1. Flow matching trains a conditional velocity field on trajectory pairs, using a frozen, independently
-   tokenized T5 encoder with L2-normalized pooled states. The default FLUX-style MMDiT uses two pooled
-   tokens, width 1536, 12 double and 6 shared blocks (~1.28B parameters). This layout is an implementation
-   choice; it is replicated on each rank. Use `VELOCITY_BACKBONE=mlp` for lower memory.
-2. The actor generates M candidates from each group of G trajectories. RK4 evolves every trajectory
-   until convergence or the configured cap. Monitor `skill_extraction/converged_fraction`. The reward
-   is negative Sinkhorn transport cost with Euclidean ground metric, regularization 0.05 and 100 iterations.
-   GRPO normalizes candidate rewards within each original group before dispatch.
-3. The updated actor samples fresh skills. OPD replays the same response tokens with and without skill
-   context; environment observations are visible to both forwards but masked out of the loss.
-   The optional KL reference is separate from this same-policy teacher.
-
-See [actor.yaml](verl/verl/trainer/config/actor/actor.yaml) for overrides under
-`actor_rollout_ref.actor.skill_flow`. The default prompt accepts plain or boxed skill tags.
-Set `extractor.skill_example` for the optional example. An external trainer set via
-`SKILL_EXTRACTION_TRAIN_PATH` receives `trajectories` (DataProto containing grouped texts and
-embeddings), `velocity_field`, `skill_rewards`, `skill_advantages` and `config`.
-An external generator also requires an external trainer: return one skill per group in FM/OPD
-and M skills per group in group-major order for skill training.
-
-
-> [!IMPORTANT]
-> **Validation in verl v0.7.0.** We found that the built-in validation path in verl v0.7.0 can **substantially under-estimate** model performance, typically by 5--7 percentage points in our runs. This issue has been fixed in verl v0.8.0. For users reproducing our experiments with verl v0.7.0, we recommend setting `MAX_VAL_RESP_LENGTH=MAX_RESP_LENGTH` and disabling in-training validation with `trainer.test_freq=-1`, then running final validation separately with our evaluation scripts under `scripts/val/`. For the corresponding verl launch script, see [`verl_example/opd.sh`](verl_example/opd.sh). See our [detailed analysis](https://tsinghuanlp.feishu.cn/wiki/Gku5wP15yiDtr6k8B9DcVZ8Unfd) for more details. We thank [Pengyuan Wang, PhD](mailto:wangpy@lamda.nju.edu.cn) for bringing this issue to our attention.
-
-> [!NOTE]
-> You can use `scripts/infer/dedup_deepmath.py` to deduplicate DeepMath against DAPO-Math-17K and avoid data overlap, as the experiments shown in Section 5.2 in our paper.
-
-#### SFT
-
-Use `scripts/infer/vllm_rollout.py` to rollout teacher responses that will later be used for student SFT.
-
-<details>
-<summary><b>Key Parameters</b></summary>
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `--input-parquet` | required | Path to the parquet file that provides prompts for teacher rollout |
-| `--model-path` | required | Path to the teacher model checkpoint used to generate responses |
-| `--gpu-ids` | `0,1,2,3,4,5,6,7` | Comma-separated GPU IDs used for multiprocessing rollout |
-| `--enable-thinking` | `false` | Whether to enable the model's thinking template when formatting prompts |
-| `--enable-rejection-sampling` | `true` | Whether to reject invalid outputs and retry generation |
-| `--max-attempts-per-rollout` | `3` | Maximum number of retries for each rollout slot when rejection sampling is enabled |
-
-</details>
-
-Below is an example command for generating teacher responses with `Qwen3-4B (Non-thinking)`:
-
-```bash
-python scripts/infer/vllm_rollout.py \
-  --input-parquet datasets/OpenThoughts3-1.2M-math.parquet \
-  --model-path model/Qwen3-4B \
-  --gpu-ids 0,1,2,3,4,5,6,7 \
-  --enable-thinking false \
-  --enable-rejection-sampling true \
-  --max-attempts-per-rollout 3
-```
-
-After the rollout finishes, use the generated teacher responses for student SFT. An example SFT training command is:
-
-```bash
-llamafactory-cli train LlamaFactory/examples/train_full/qwen3_base_full_sft.yaml
-```
-
-The SFT dataset used by this config is released as [OpenThought3-Qwen3-4B](https://huggingface.co/datasets/lllyx/OpenThought3-Qwen3-4B), a math reasoning supervised fine-tuning dataset generated by `Qwen3-4B (Non-thinking)` from math-domain prompts selected from `OpenThoughts3-1.2M`.
-
-We release the resulting SFT checkpoint [Qwen3-1.7B-SFT](https://huggingface.co/lllyx/Qwen3-1.7B-SFT), which is obtained by supervised fine-tuning from `Qwen3-1.7B-Base`.
-
-#### RL (GRPO)
-
-We use GRPO as the RL algorithm. To enable RL, set `ADV_ESTIMATOR=grpo` and `LOG_PROB_TOP_K=0`. A reference script `grpo.sh` is provided.
-
-We release the resulting RL checkpoint [Qwen3-4B-Base-GRPO](https://huggingface.co/lllyx/Qwen3-4B-Base-GRPO), which is obtained by zero RL from `Qwen3-4B-Base`.
-
-> [!IMPORTANT]
-> **Non-thinking Models:** When training a non-thinking model (e.g., `Qwen3-1.7B (Non-thinking)`) using OPD or RL, you must add `+data.apply_chat_template_kwargs.enable_thinking=False` to the training script.
-
-### Validation
-
-We reuse the evaluation pipeline from [JustRL](https://github.com/thunlp/JustRL).
-
-**Generation (Optional)**
-
-```bash
-cd scripts/val/eval
-python gen_vllm.py
-```
-
-Before running generation, set `MODEL_NAMES` in `gen_vllm.py` to the checkpoint(s) you want to evaluate. And set appropriate `available_workers`.
-
-**Grading**
-
-```bash
-cd scripts/val/eval
-python grade.py
-```
-
-The grading script processes all JSONL files in the output directory and generates grading_results.json. If needed, you can enable the LLM-based verifier with:
-
-```bash
-python grade.py --enable_model_verifier
-```
-
-*All experiments were conducted on 8 x NVIDIA A800 80GB GPUs.*
-
-## 📨Contact
-
-- Bingxiang He: hebx24@mails.tsinghua.edu.cn
-- Ning Ding: dingning@mail.tsinghua.edu.cn
-
-## 🎈Citation
-
-If you find this work helpful, please cite us:
-
-```bibtex
-@article{li2026rethinking,
-  title={Rethinking on-policy distillation of large language models: Phenomenology, mechanism, and recipe},
-  author={Li, Yaxuan and Zuo, Yuxin and He, Bingxiang and Zhang, Jinqian and Xiao, Chaojun and Qian, Cheng and Yu, Tianyu and Gao, Huan-ang and Yang, Wenkai and Liu, Zhiyuan and others},
-  journal={arXiv preprint arXiv:2604.13016},
-  year={2026}
-}
-```
-
-## ⭐Star History
-
-<a href="https://www.star-history.com/#thunlp/OPD&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=thunlp/OPD&type=date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=thunlp/OPD&type=date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=thunlp/OPD&type=date" />
-  </picture>
-</a>
+本仓库提供 GMOPD 训练和指标计算。完整六域教师、训练集、交互式工具环境和官方评分器需另备。未重跑论文的大规模实验，外部基线的论文分数也未作为运行结果导入。

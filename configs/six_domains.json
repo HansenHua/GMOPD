@@ -1,0 +1,8 @@
+[
+  {"name": "math", "teacher": "teachers/math", "data": "data/math.parquet"},
+  {"name": "code", "teacher": "teachers/code", "data": "data/code.parquet"},
+  {"name": "science", "teacher": "teachers/science", "data": "data/science.parquet"},
+  {"name": "if", "teacher": "teachers/if", "data": "data/if.parquet"},
+  {"name": "tool", "teacher": "teachers/tool", "data": "data/tool.parquet"},
+  {"name": "general", "teacher": "teachers/general", "data": "data/general.parquet"}
+]
